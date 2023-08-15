@@ -1,28 +1,40 @@
--- Daily KPI aggregation
+-- Overview KPI query (parameterized by date)
+SELECT
+  COUNT(*) AS total_accounts,
+  SUM(CASE WHEN is_suspicious THEN 1 ELSE 0 END) AS suspicious_accounts,
+  ROUND(100.0 * SUM(CASE WHEN is_suspicious THEN 1 ELSE 0 END) / COUNT(*), 2) AS suspicious_rate_pct,
+  ROUND(AVG(risk_score), 2) AS avg_risk_score,
+  SUM(CASE WHEN alert_priority = 'P1' THEN 1 ELSE 0 END) AS p1_alerts,
+  SUM(CASE WHEN alert_priority = 'P2' THEN 1 ELSE 0 END) AS p2_alerts
+FROM account_creation_events
+WHERE event_date BETWEEN ? AND ?;
+
+-- Daily trend query
 SELECT
   event_date,
   COUNT(*) AS total_accounts,
   SUM(CASE WHEN is_suspicious THEN 1 ELSE 0 END) AS suspicious_accounts,
   ROUND(100.0 * SUM(CASE WHEN is_suspicious THEN 1 ELSE 0 END) / COUNT(*), 2) AS suspicious_rate_pct,
   ROUND(AVG(risk_score), 2) AS avg_risk_score,
-  SUM(CASE WHEN country_risk = 'high' THEN 1 ELSE 0 END) AS high_risk_geo_accounts,
-  SUM(CASE WHEN velocity_bucket = 'very_high' THEN 1 ELSE 0 END) AS high_velocity_accounts
+  SUM(CASE WHEN alert_priority = 'P1' THEN 1 ELSE 0 END) AS p1_alerts
 FROM account_creation_events
+WHERE event_date BETWEEN ? AND ?
 GROUP BY event_date
 ORDER BY event_date;
 
--- Early-stage alert candidates
+-- High-priority alert queue
 SELECT
   event_timestamp,
   account_id,
-  ip_address,
   country,
-  device_fingerprint,
+  signup_channel,
+  device_type,
   risk_score,
-  velocity_bucket,
+  alert_priority,
   trigger_reason
 FROM account_creation_events
-WHERE risk_score >= 85
-   OR (velocity_bucket = 'very_high' AND country_risk = 'high')
-ORDER BY event_timestamp DESC
-LIMIT 250;
+WHERE event_date BETWEEN ? AND ?
+  AND risk_score >= ?
+  AND alert_priority IN ('P1', 'P2', 'P3')
+ORDER BY risk_score DESC, event_timestamp DESC
+LIMIT 600;
